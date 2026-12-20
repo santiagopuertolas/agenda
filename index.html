@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Agenda · Numbi</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;700&display=swap">
+<style>
+  :root { --tinta:#233037; --suave:#334047; --gris:#586870; --linea:#D2E0E3; --verde:#00D47F; --tinte:#E8F7EF; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:'Fira Sans',Arial,sans-serif; color:var(--suave); background:#fff; font-size:16px; line-height:1.5; }
+  main { max-width:520px; margin:0 auto; padding:40px 20px 64px; }
+  img { display:block; width:104px; height:28px; }
+  h1 { color:var(--tinta); font-size:22px; margin:24px 0 4px; }
+  .ok { background:var(--tinte); border-radius:8px; padding:12px 14px; color:var(--tinta); margin:24px 0 14px; }
+  .nota { font-size:14px; color:var(--gris); margin:0 0 10px; }
+  .preg { color:var(--tinta); font-weight:700; font-size:17px; margin:24px 0 10px; }
+  .op { display:grid; gap:6px; }
+  #dias { grid-template-columns:repeat(auto-fill,minmax(112px,1fr)); }
+  #horas { grid-template-columns:repeat(auto-fill,minmax(92px,1fr)); }
+  .op button { font:inherit; font-size:15px; min-height:44px; border-radius:6px; border:1px solid var(--linea); background:#fff; color:var(--tinta); cursor:pointer; padding:6px 4px; }
+  .op button[aria-pressed=true] { background:var(--verde); border-color:var(--verde); font-weight:700; }
+  label { display:block; font-size:14px; color:var(--tinta); font-weight:700; margin:14px 0 4px; }
+  label span { font-weight:400; color:var(--gris); }
+  input { font:inherit; width:100%; border:1px solid var(--linea); border-radius:8px; padding:10px; color:var(--tinta); }
+  .enviar { font:inherit; font-weight:700; margin-top:16px; padding:11px 20px; border-radius:8px; border:0; background:var(--tinta); color:#fff; cursor:pointer; }
+  .enviar:disabled { opacity:.5; cursor:default; }
+  .otro { font:inherit; margin:16px 12px 0 0; padding:10px 16px; border-radius:8px; border:1px solid var(--linea); background:#fff; color:var(--tinta); cursor:pointer; }
+  .mal { color:#A8322A; font-size:14px; margin:10px 0 0; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <img src="numbi-logo.png" alt="Numbi">
+  <p id="espera" class="nota" style="margin-top:24px">Un momento…</p>
+
+  <div id="elegir" hidden>
+    <h1 id="titulo"></h1>
+    <p class="nota" id="sub"></p>
+    <div class="preg">1. Elija el día</div>
+    <div class="op" id="dias"></div>
+    <div id="paso2" hidden>
+      <div class="preg">2. Elija la hora <span class="nota">(hora de Colombia)</span></div>
+      <div class="op" id="horas"></div>
+    </div>
+    <div id="paso3" hidden>
+      <div class="preg">3. Sus datos</div>
+      <label for="nombre">Su nombre</label><input id="nombre" autocomplete="name" maxlength="120">
+      <label for="correo">Su correo <span>(ahí le llega la invitación)</span></label><input id="correo" type="email" autocomplete="email" maxlength="200">
+      <label for="otros">¿Quiere invitar a alguien más? <span>(opcional; correos separados por comas)</span></label><input id="otros" maxlength="600" placeholder="contador@empresa.com, socio@empresa.com">
+      <button class="enviar" id="agendar">Agendar reunión</button>
+      <p class="mal" id="aviso" hidden></p>
+    </div>
+  </div>
+
+  <div id="lista" hidden>
+    <div class="ok">Su reunión quedó agendada: <b id="cuando"></b> (hora de Colombia).</div>
+    <p class="nota" id="l-texto"></p>
+    <button class="otro" id="cambiar">Cambiar la fecha</button><button class="otro" id="cancelar">Cancelar la reunión</button>
+  </div>
+
+  <div id="mal" hidden>
+    <div class="preg" id="m-titulo"></div>
+    <p class="nota" id="m-texto"></p>
+  </div>
+</main>
+<script>
+// La reserva la hace la función `agenda` de OPS Colombia. El permiso es el código del enlace.
+const API = 'https://niltwbrntszwmzjghqmz.supabase.co/functions/v1/agenda'
+const codigo = new URLSearchParams(location.search).get('c') || ''
+const $ = (id) => document.getElementById(id)
+const ver = (id) => ['espera', 'elegir', 'lista', 'mal'].forEach((x) => { $(x).hidden = x !== id })
+const mal = (t, x) => { $('m-titulo').textContent = t; $('m-texto').textContent = x; ver('mal') }
+const CO = 'America/Bogota'
+const dia = (iso) => new Intl.DateTimeFormat('es-CO', { timeZone: CO, weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(iso)).replace(/\./g, '')
+const diaLargo = (iso) => new Intl.DateTimeFormat('es-CO', { timeZone: CO, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(iso))
+const hora = (iso) => new Intl.DateTimeFormat('es-CO', { timeZone: CO, hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(iso))
+const clave = (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: CO }).format(new Date(iso))
+const esCorreo = (x) => /^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/.test(x)
+let d = null, elegido = null
+
+const llamar = async (cuerpo) => {
+  const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo, ...cuerpo }) })
+  return r.json()
+}
+const boton = (texto, alTocar) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = texto; b.setAttribute('aria-pressed', 'false'); b.onclick = () => alTocar(b); return b }
+const marcar = (caja, b) => { [...caja.children].forEach((x) => x.setAttribute('aria-pressed', String(x === b))) }
+
+function pintar(r) {
+  d = r
+  if (r.error === 'enlace') return mal('Este enlace no es válido', 'Pídale a su contacto en Numbi que se lo envíe de nuevo.')
+  if (r.estado === 'agendada' && r.inicio && !r.cambiando) {
+    $('cuando').textContent = `${diaLargo(r.inicio)}, ${hora(r.inicio)}`
+    $('l-texto').textContent = `La invitación, con el enlace de Google Meet, llegó a ${r.correo}. La reunión dura ${r.minutos} minutos.`
+    return ver('lista')
+  }
+  if (r.error === 'sin_agenda' || !(r.huecos || []).length) return mal('Todavía no podemos mostrarle horarios', 'Escríbanos por el grupo de WhatsApp y agendamos la reunión con usted.')
+  $('titulo').textContent = r.reunion
+  $('sub').textContent = `${r.minutos} minutos por Google Meet${r.con ? `, con ${r.con}, su gerente contable` : ''}.`
+  const porDia = new Map()
+  for (const h of r.huecos) { const k = clave(h); porDia.set(k, [...(porDia.get(k) || []), h]) }
+  $('dias').replaceChildren(...[...porDia.values()].map((hs) => boton(dia(hs[0]), (b) => {
+    marcar($('dias'), b); elegido = null; $('paso3').hidden = true; $('paso2').hidden = false
+    $('horas').replaceChildren(...hs.map((h) => boton(hora(h), (bh) => { marcar($('horas'), bh); elegido = h; $('paso3').hidden = false; $('agendar').textContent = `Agendar: ${dia(h)}, ${hora(h)}` })))
+  })))
+  $('paso2').hidden = true; $('paso3').hidden = true
+  if (r.nombre) $('nombre').value = r.nombre
+  if (r.correo) $('correo').value = r.correo
+  if ((r.invitados || []).length) $('otros').value = r.invitados.join(', ')
+  ver('elegir')
+}
+const aviso = (t) => { $('aviso').textContent = t; $('aviso').hidden = !t }
+
+$('agendar').onclick = async () => {
+  const nombre = $('nombre').value.trim(), correo = $('correo').value.trim(), otros = $('otros').value.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean)
+  if (!nombre) return aviso('Escriba su nombre.')
+  if (!esCorreo(correo)) return aviso('Revise su correo: no parece completo.')
+  const raro = otros.find((x) => !esCorreo(x))
+  if (raro) return aviso(`Revise este correo: ${raro}`)
+  aviso(''); $('agendar').disabled = true
+  try {
+    const r = await llamar({ accion: 'agendar', inicio: elegido, nombre, correo, invitados: otros })
+    if (r.error === 'ocupado') { pintar({ ...r, estado: 'pendiente', cambiando: true }); aviso('Ese horario se acaba de ocupar. Elija otro, por favor.') }
+    else if (r.error === 'cambios') aviso('Ya cambió la fecha varias veces. Escríbanos por el grupo de WhatsApp y la ajustamos.')
+    else if (r.error) aviso('No pudimos agendar la reunión. Inténtelo de nuevo en unos minutos.')
+    else pintar({ ...r, correo })
+  } catch { aviso('No pudimos agendar la reunión. Revise su conexión e inténtelo de nuevo.') }
+  $('agendar').disabled = false
+}
+$('cambiar').onclick = async () => { ver('espera'); pintar({ ...(await llamar({})), cambiando: true }) }
+$('cancelar').onclick = async () => {
+  if ($('cancelar').dataset.seguro !== 'si') { $('cancelar').dataset.seguro = 'si'; $('cancelar').textContent = 'Sí, cancelar la reunión'; return }
+  ver('espera'); await llamar({ accion: 'cancelar' })
+  mal('Cancelamos la reunión', 'Cuando quiera agendarla de nuevo, abra otra vez este enlace.')
+}
+if (!/^[0-9a-f-]{36}$/i.test(codigo)) mal('Este enlace no es válido', 'Pídale a su contacto en Numbi que se lo envíe de nuevo.')
+else llamar({}).then(pintar).catch(() => mal('No pudimos cargar la agenda', 'Revise su conexión y abra el enlace de nuevo.'))
+</script>
+</body>
+</html>
