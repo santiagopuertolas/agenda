@@ -98,7 +98,7 @@ function pintar(r) {
   }
   if (r.error === 'sin_agenda' || !(r.huecos || []).length) return mal('Todavía no podemos mostrarle horarios', 'Escríbanos por el grupo de WhatsApp y agendamos la reunión con usted.')
   $('titulo').textContent = r.reunion
-  $('sub').textContent = `${r.minutos} minutos por Google Meet${r.con ? `, con ${r.con}, su gerente contable` : ''}.`
+  $('sub').textContent = `${r.descripcion ? `${r.descripcion} ` : ''}${r.minutos} minutos por Google Meet${r.con ? `, con ${r.con}${r.rol ? `, ${r.rol}` : ''}` : ''}.`
   const porDia = new Map()
   for (const h of r.huecos) { const k = clave(h); porDia.set(k, [...(porDia.get(k) || []), h]) }
   $('dias').replaceChildren(...[...porDia.values()].map((hs) => boton(dia(hs[0]), (b) => {
