@@ -25,6 +25,9 @@
   label span { font-weight:400; color:var(--gris); }
   input { font:inherit; width:100%; border:1px solid var(--linea); border-radius:8px; padding:10px; color:var(--tinta); }
   .enviar { font:inherit; font-weight:700; margin-top:16px; padding:11px 20px; border-radius:8px; border:0; background:var(--tinta); color:#fff; cursor:pointer; }
+  .conf { border:1px solid var(--linea); border-radius:8px; padding:12px 14px; display:grid; gap:2px; font-size:15px; color:var(--tinta); }
+  .conf span:first-child { font-size:13px; color:var(--gris); }
+  .editar { font:inherit; font-size:14px; margin-top:8px; padding:0; border:0; background:none; color:var(--tinta); text-decoration:underline; cursor:pointer; }
   .enviar:disabled { opacity:.5; cursor:default; }
   .otro { font:inherit; margin:16px 12px 0 0; padding:10px 16px; border-radius:8px; border:1px solid var(--linea); background:#fff; color:var(--tinta); cursor:pointer; }
   .mal { color:#A8322A; font-size:14px; margin:10px 0 0; }
@@ -46,9 +49,15 @@
       <div class="op" id="horas"></div>
     </div>
     <div id="paso3" hidden>
-      <div class="preg">3. Sus datos</div>
-      <label for="nombre">Su nombre</label><input id="nombre" autocomplete="name" maxlength="120">
-      <label for="correo">Su correo <span>(ahí le llega la invitación)</span></label><input id="correo" type="email" autocomplete="email" maxlength="200">
+      <div class="preg" id="preg3">3. Sus datos</div>
+      <div id="conf" hidden>
+        <div class="conf"><span>La invitación le llega a</span><b id="c-nombre"></b><span id="c-correo"></span></div>
+        <button type="button" class="editar" id="editar">No soy yo, o prefiero otro correo</button>
+      </div>
+      <div id="datos">
+        <label for="nombre">Su nombre</label><input id="nombre" autocomplete="name" maxlength="120">
+        <label for="correo">Su correo <span>(ahí le llega la invitación)</span></label><input id="correo" type="email" autocomplete="email" maxlength="200">
+      </div>
       <label for="otros">¿Quiere invitar a alguien más? <span>(opcional; correos separados por comas)</span></label><input id="otros" maxlength="600" placeholder="contador@empresa.com, socio@empresa.com">
       <button class="enviar" id="agendar">Agendar reunión</button>
       <p class="mal" id="aviso" hidden></p>
@@ -108,6 +117,11 @@ function pintar(r) {
   $('paso2').hidden = true; $('paso3').hidden = true
   if (r.nombre) $('nombre').value = r.nombre
   if (r.correo) $('correo').value = r.correo
+  // Si ya sabemos quién es, se le muestra para que confirme; los campos salen solo si quiere cambiarlos.
+  const conocido = Boolean(r.nombre && esCorreo(r.correo || ''))
+  $('c-nombre').textContent = r.nombre || ''; $('c-correo').textContent = r.correo || ''
+  $('conf').hidden = !conocido; $('datos').hidden = conocido
+  $('preg3').textContent = conocido ? '3. Confirme sus datos' : '3. Sus datos'
   if ((r.invitados || []).length) $('otros').value = r.invitados.join(', ')
   ver('elegir')
 }
@@ -115,6 +129,7 @@ const aviso = (t) => { $('aviso').textContent = t; $('aviso').hidden = !t }
 
 $('agendar').onclick = async () => {
   const nombre = $('nombre').value.trim(), correo = $('correo').value.trim(), otros = $('otros').value.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean)
+  if (!nombre || !esCorreo(correo)) { $('conf').hidden = true; $('datos').hidden = false }
   if (!nombre) return aviso('Escriba su nombre.')
   if (!esCorreo(correo)) return aviso('Revise su correo: no parece completo.')
   const raro = otros.find((x) => !esCorreo(x))
@@ -129,6 +144,7 @@ $('agendar').onclick = async () => {
   } catch { aviso('No pudimos agendar la reunión. Revise su conexión e inténtelo de nuevo.') }
   $('agendar').disabled = false
 }
+$('editar').onclick = () => { $('conf').hidden = true; $('datos').hidden = false; $('preg3').textContent = '3. Sus datos'; $('nombre').focus() }
 $('cambiar').onclick = async () => { ver('espera'); pintar({ ...(await llamar({})), cambiando: true }) }
 $('cancelar').onclick = async () => {
   if ($('cancelar').dataset.seguro !== 'si') { $('cancelar').dataset.seguro = 'si'; $('cancelar').textContent = 'Sí, cancelar la reunión'; return }
