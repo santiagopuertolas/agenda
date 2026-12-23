@@ -100,7 +100,9 @@ const marcar = (caja, b) => { [...caja.children].forEach((x) => x.setAttribute('
 function pintar(r) {
   d = r
   if (r.error === 'enlace') return mal('Este enlace no es válido', 'Pídale a su contacto en Numbi que se lo envíe de nuevo.')
-  if (r.estado === 'agendada' && r.inicio && !r.cambiando) {
+  // Una reunión cuya hora ya pasó no se muestra como agendada: se ofrecen los horarios para elegir otra fecha.
+  const pasada = r.inicio && new Date(r.inicio).getTime() + (r.minutos || 0) * 60e3 < Date.now()
+  if (r.estado === 'agendada' && r.inicio && !r.cambiando && !pasada) {
     $('cuando').textContent = `${diaLargo(r.inicio)}, ${hora(r.inicio)}`
     $('l-texto').textContent = `La invitación, con el enlace de Google Meet, llegó a ${r.correo}. La reunión dura ${r.minutos} minutos.`
     return ver('lista')
